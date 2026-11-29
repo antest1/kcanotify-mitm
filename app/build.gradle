@@ -6,35 +6,27 @@ plugins {
 android {
     compileSdk 34
 
+    buildFeatures {
+        buildConfig true
+    }
+
     defaultConfig {
         applicationId 'com.antest1.kcanotify.mitm'
-        minSdk 21
+        minSdk 24
         targetSdk 34
         versionCode 2
         versionName '1.1'
-        setProperty("archivesBaseName", "kcanotify-mitm-$versionName")
 
         // see productFlavors below
         /*ndk {
             abiFilters "armeabi-v7a", "arm64-v8a", "x86", "x86_64"
         }*/
-
-        python {
-            version "3.10"
-            pip {
-                install "../submodules/mitmproxy" // 11.0.0
-                install "beautifulsoup4"
-                options "--find-links", "../submodules/chaquopy-wheels"
-            }
-            pyc {
-                src true
-            }
-        }
     }
 
     // NOTE: abi splits currently not supported by chaquopy
     // https://github.com/chaquo/chaquopy/issues/449
     // https://chaquo.com/chaquopy/doc/current/faq.html#faq-size
+    // The python setup of each flavor is in the chaquopy block below
     flavorDimensions "abi"
     productFlavors {
         "armeabi-v7a" {
@@ -62,18 +54,65 @@ android {
         }
     }
 
-    compileOptions {
-        sourceCompatibility JavaVersion.VERSION_1_8
-        targetCompatibility JavaVersion.VERSION_1_8
-    }
-
-    applicationVariants.all { variant ->
-        variant.outputs.each  { output ->
-            output.outputFileName = "kcanotify-mitm_v${versionName}_${variant.flavorName}.apk"
+    // Keep native libraries compressed as before. With minSdk 24 the AGP default
+    // stores them uncompressed, which makes the standalone APKs several MB larger.
+    packaging {
+        jniLibs {
+            useLegacyPackaging true
         }
     }
 
+    // Disable the DEPENDENCY_INFO_BLOCK, which contains an encrypted binary blob
+    // with the app dependencies, embedded by the AGP
+    dependenciesInfo {
+        includeInApk = false
+        includeInBundle = false
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    // Release APKs are renamed by make_dist.py (the old variant API used for
+    // renaming is no longer available in AGP 9)
+
     namespace 'com.antest1.kcanotify.mitm'
+}
+
+// 64-bit: mitmproxy 12 on Python 3.13.
+// 32-bit: Chaquopy supports 32-bit ABIs only up to Python 3.11, and mitmproxy 12 needs
+// Python 3.12, so these stay on mitmproxy 11.0.0 and Python 3.10 (as in 1.1).
+// The python code in src/main/python is shared by both.
+def pip64 = {
+    install "../submodules/mitmproxy" // 12.3.1
+    install "beautifulsoup4"
+    options "--find-links", "../submodules/chaquopy-wheels"
+    // pin the versions of the dependencies, see constraints.txt
+    options "-c", "constraints.txt"
+}
+def pip32 = {
+    install "../submodules/mitmproxy-11" // 11.0.0
+    install "beautifulsoup4"
+    options "--find-links", "../submodules/chaquopy-wheels"
+    // pure python wheels of the exact versions mitmproxy 11 requires that are only on
+    // PyPI as sdists, which Chaquopy 17 does not install (see wheels/README.md)
+    options "--find-links", "wheels"
+    options "-c", "constraints-32bit.txt"
+}
+
+chaquopy {
+    defaultConfig {
+        pyc {
+            src = true
+        }
+    }
+    productFlavors {
+        getByName("arm64-v8a") { version = "3.13"; pip pip64 }
+        getByName("x86_64") { version = "3.13"; pip pip64 }
+        getByName("armeabi-v7a") { version = "3.10"; pip pip32 }
+        getByName("x86") { version = "3.10"; pip pip32 }
+    }
 }
 
 dependencies {}

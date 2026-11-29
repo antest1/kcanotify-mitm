@@ -25,3 +25,5 @@ app/arm64/
 app/arm/
 app/x86/
 app/x86_64/
+app/arm64-v8a/
+app/armeabi-v7a/

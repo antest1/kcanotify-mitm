@@ -5,11 +5,12 @@ import re
 import json
 import shutil
 
+# flavor name -> ABI in the APK name, which Kcanotify uses to pick the download
 ABI_FLAVORS = {
-  "arm32":  "armeabi-v7a",
-  "arm64":  "arm64-v8a",
-  "x86":    "x86",
-  "x86_64": "x86_64",
+  "armeabi-v7a": "armeabi-v7a",
+  "arm64-v8a":   "arm64-v8a",
+  "x86":         "x86",
+  "x86_64":      "x86_64",
 }
 
 def getAppVersion():
@@ -18,7 +19,7 @@ def getAppVersion():
   with open("app/build.gradle") as gradle:
     for line in gradle:
       if "versionName" in line:
-          m = re.findall(r"versionName\s*\"([^\"]+)\"", line)
+          m = re.findall(r"versionName\s*[\"']([^\"']+)[\"']", line)
           if m:
             appver = m[0]
 
@@ -50,7 +51,7 @@ def main():
         print(f"app version mismatch: build.gradle says {appver} but {flavor} says {vername}")
         exit(1)
 
-    apkname = f"PCAPdroid-mitm_v{appver}_{abi}.apk"
+    apkname = f"kcanotify-mitm_v{appver}_{abi}.apk"
     print(f"[+] {apkname}")
 
     # move to dist

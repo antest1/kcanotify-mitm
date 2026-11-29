@@ -35,6 +35,15 @@ import socket
 import asyncio
 import sys
 import importlib
+import logging
+import mitmproxy.platform
+from mitmproxy import log as mitmlog
+
+# Python 3.13 reports sys.platform as "android" rather than "linux", so mitmproxy
+# fails to detect transparent mode support even though SO_ORIGINAL_DST works.
+if (sys.platform == "android") and (mitmproxy.platform.original_addr is None):
+    from mitmproxy.platform import linux
+    mitmproxy.platform.original_addr = linux.original_addr
 
 master = None
 pcapdroid = None
@@ -85,6 +94,12 @@ def load_addon(modname, addons):
         sys.stderr.write("Failed to load addon \"" + modname + "\"")
         sys.stderr.write(traceback.format_exc())
 
+def remove_stale_log_handlers():
+    root = logging.getLogger()
+    for h in list(root.handlers):
+        if isinstance(h, mitmlog.MitmLogHandler):
+            root.removeHandler(h)
+
 def jarray_to_set(arr):
     rv = set()
     for elem in arr:
@@ -94,7 +109,7 @@ def jarray_to_set(arr):
 # Entrypoint: runs mitmproxy
 # From mitmproxy.tools.main.run, without the signal handlers
 def run(fd: int, jenabled_addons, addons_home: str, dump_client: bool,
-        dump_keylog: bool, short_payload: bool, mitm_args: str):
+        dump_keylog: bool, short_payload: bool, mitm_args: str, protocol: int = 1):
     global master
     global running
     global pcapdroid, js_injector
@@ -105,11 +120,12 @@ def run(fd: int, jenabled_addons, addons_home: str, dump_client: bool,
             async def main():
                 global master
                 global pcapdroid, js_injector
+                remove_stale_log_handlers()
                 opts = options.Options()
                 master = dump.DumpMaster(opts)
 
                 # instantiate PCAPdroid early to send error log via the API
-                pcapdroid = PCAPdroid(sock, AddonOpts(dump_client, dump_keylog, short_payload))
+                pcapdroid = PCAPdroid(sock, AddonOpts(dump_client, dump_keylog, short_payload, protocol))
 
                 if addons_home:
                     try:
@@ -143,23 +159,28 @@ def run(fd: int, jenabled_addons, addons_home: str, dump_client: bool,
                 print("mitmdump " + mitm_args)
                 parser = cmdline.mitmdump(opts)
                 args = parser.parse_args(mitm_args.split())
+                # mitmproxy.tools.main.run() applies --set via opts.set(*args.setoptions,
+                # defer=True) before process_options(); this embedded runner never did, so any
+                # addon-registered --set option silently kept its default.
+                opts.set(*args.setoptions, defer=True)
                 process_options(parser, opts, args)
                 checkCertificate()
 
                 print("Running mitmdump...")
-                await master.run()
-
-                # The proxyserver is not stopped by master.shutdown. Must be
-                # stopped to properly close the TCP socket.
-                proxyserver = master.addons.lookup.get("proxyserver")
-                if proxyserver:
-                    # see test_proxyserver.py
-                    print("Stopping proxyserver...")
-                    master.options.update(server=False)
-                    await proxyserver.setup_servers()
+                try:
+                    await master.run()
+                finally:
+                    # The proxyserver is not stopped by master.shutdown. Must be
+                    # stopped to properly close the TCP socket.
+                    proxyserver = master.addons.lookup.get("proxyserver")
+                    if proxyserver:
+                        # see test_proxyserver.py
+                        print("Stopping proxyserver...")
+                        master.options.update(server=False)
+                        await proxyserver.setup_servers()
 
             asyncio.run(main())
-    except Exception:
+    except (Exception, SystemExit):
         print(traceback.format_exc())
 
     print("mitmdump stopped")
@@ -184,7 +205,7 @@ def stop():
 # Entrypoint: logs a message to console/PCAPdroid
 def log(lvl: int, msg: str):
     if pcapdroid:
-        pcapdroid.do_log(msg, lvl)
+        pcapdroid.log(msg, lvl)
 
 def checkCertificate():
     if os.path.exists(CA_CERT_PATH):
