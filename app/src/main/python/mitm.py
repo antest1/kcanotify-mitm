@@ -109,7 +109,7 @@ def jarray_to_set(arr):
 # Entrypoint: runs mitmproxy
 # From mitmproxy.tools.main.run, without the signal handlers
 def run(fd: int, jenabled_addons, addons_home: str, dump_client: bool,
-        dump_keylog: bool, short_payload: bool, mitm_args: str):
+        dump_keylog: bool, short_payload: bool, mitm_args: str, protocol: int = 1):
     global master
     global running
     global pcapdroid, js_injector
@@ -125,7 +125,7 @@ def run(fd: int, jenabled_addons, addons_home: str, dump_client: bool,
                 master = dump.DumpMaster(opts)
 
                 # instantiate PCAPdroid early to send error log via the API
-                pcapdroid = PCAPdroid(sock, AddonOpts(dump_client, dump_keylog, short_payload))
+                pcapdroid = PCAPdroid(sock, AddonOpts(dump_client, dump_keylog, short_payload, protocol))
 
                 if addons_home:
                     try:

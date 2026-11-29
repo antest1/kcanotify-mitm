@@ -56,6 +56,7 @@ public class MitmService extends Service implements Runnable {
     Thread mThread;
     PyObject mitm;
     MitmConfig mConf;
+    int mProtocol = MitmAPI.PROTOCOL_V1;
     String m_home;
 
     @SuppressLint("BatteryLife")
@@ -113,6 +114,7 @@ public class MitmService extends Service implements Runnable {
             case MitmAPI.MSG_START_MITM:
                 mFd = (ParcelFileDescriptor) msg.obj;
                 mConf = (MitmConfig) msg.getData().getSerializable(MitmAPI.MITM_CONFIG);
+                mProtocol = msg.getData().getInt(MitmAPI.PROTOCOL_VERSION, MitmAPI.PROTOCOL_V1);
 
                 if(mThread == null) {
                     mThread = new Thread(MitmService.this);
@@ -187,10 +189,11 @@ public class MitmService extends Service implements Runnable {
         addons_home.mkdirs();
 
         Log.i(TAG, "Addons home: " + addons_home);
+        Log.i(TAG, "Message format: " + mProtocol);
 
         try {
             mitm.callAttr("run", mFd.getFd(), enabled_addons, addons_home.toString(), dump_client,
-                    mConf.dumpMasterSecrets, mConf.shortPayload, args);
+                    mConf.dumpMasterSecrets, mConf.shortPayload, args, mProtocol);
         } finally {
             try {
                 if(mFd != null)

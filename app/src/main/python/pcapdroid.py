@@ -84,11 +84,16 @@ def assemble_response(response) -> bytes:
         raise ValueError("Cannot assemble flow with missing content")
     return _assemble_message(response, assemble_response_head(response))
 
+# Message formats, see MitmAPI.PROTOCOL_VERSION
+PROTOCOL_V1 = 1 # "tstamp:port:type:len" (Kcanotify 3.2 and older)
+PROTOCOL_V2 = 2 # "tstamp:ipver:ipproto:port:type:len"
+
 class AddonOpts:
-    def __init__(self, dump_client, dump_keylog, short_payload):
+    def __init__(self, dump_client, dump_keylog, short_payload, protocol=PROTOCOL_V1):
         self.dump_client = dump_client
         self.dump_keylog = dump_keylog
         self.short_payload = short_payload
+        self.protocol = protocol
 
 class MsgType(Enum):
     RUNNING = "running"
@@ -105,6 +110,11 @@ class MsgType(Enum):
     MASTER_SECRET = "secret"
     LOG = "log"
     JS_INJECTED = "js_inject"
+
+# Message type names that differ in PROTOCOL_V1
+V1_MSG_TYPES = {
+    MsgType.HTTP_REPLY: "http_res",
+}
 
 # pcapdroid per-flow state
 class FlowData:
@@ -150,7 +160,11 @@ class PCAPdroid:
 
         tstamp_millis = int((tstamp or time.time()) * 1000)
 
-        header = "%u:%u:%u:%u:%s:%u\n" % (tstamp_millis, ipver, ipproto, port, payload_type.value, len(payload))
+        if self.opts.protocol >= PROTOCOL_V2:
+            header = "%u:%u:%u:%u:%s:%u\n" % (tstamp_millis, ipver, ipproto, port, payload_type.value, len(payload))
+        else:
+            msg_type = V1_MSG_TYPES.get(payload_type, payload_type.value)
+            header = "%u:%u:%s:%u\n" % (tstamp_millis, port, msg_type, len(payload))
 
         try:
             self.sock.sendall(header.encode('ascii'))
