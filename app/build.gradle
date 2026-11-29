@@ -74,8 +74,6 @@ android {
         targetCompatibility JavaVersion.VERSION_17
     }
 
-    // Release APKs are renamed by make_dist.py (the old variant API used for
-    // renaming is no longer available in AGP 9)
 
     namespace 'com.antest1.kcanotify.mitm'
 }
@@ -112,6 +110,17 @@ chaquopy {
         getByName("x86_64") { version = "3.13"; pip pip64 }
         getByName("armeabi-v7a") { version = "3.10"; pip pip32 }
         getByName("x86") { version = "3.10"; pip pip32 }
+    }
+}
+
+// Name the APKs as Kcanotify downloads them: kcanotify-mitm_v<version>_<abi>.apk.
+// AGP 9 removed the old variant API used for this; outputFileName is on the
+// implementation of VariantOutput (not on the public interface yet).
+androidComponents {
+    onVariants(selector().all()) { variant ->
+        variant.outputs.each { output ->
+            output.outputFileName.set(output.versionName.map { "kcanotify-mitm_v${it}_${variant.flavorName}.apk" })
+        }
     }
 }
 
