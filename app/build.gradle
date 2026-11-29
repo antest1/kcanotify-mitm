@@ -21,31 +21,25 @@ android {
         /*ndk {
             abiFilters "armeabi-v7a", "arm64-v8a", "x86", "x86_64"
         }*/
-
-        python {
-            version "3.13"
-            pip {
-                install "../submodules/mitmproxy" // 12.3.1
-                install "beautifulsoup4"
-                options "--find-links", "../submodules/chaquopy-wheels"
-                // pin the versions of the dependencies, see constraints.txt
-                options "-c", "constraints.txt"
-            }
-            pyc {
-                src true
-            }
-        }
     }
 
     // NOTE: abi splits currently not supported by chaquopy
     // https://github.com/chaquo/chaquopy/issues/449
     // https://chaquo.com/chaquopy/doc/current/faq.html#faq-size
-    // Only 64-bit ABIs: the Python 3.13 wheels are built for arm64-v8a and x86_64
+    // The python setup of each flavor is in the chaquopy block below
     flavorDimensions "abi"
     productFlavors {
+        "armeabi-v7a" {
+            dimension "abi"
+            ndk { abiFilters "armeabi-v7a" }
+        }
         "arm64-v8a" {
             dimension "abi"
             ndk { abiFilters "arm64-v8a" }
+        }
+        x86 {
+            dimension "abi"
+            ndk { abiFilters "x86" }
         }
         x86_64 {
             dimension "abi"
@@ -84,6 +78,41 @@ android {
     // renaming is no longer available in AGP 9)
 
     namespace 'com.antest1.kcanotify.mitm'
+}
+
+// 64-bit: mitmproxy 12 on Python 3.13.
+// 32-bit: Chaquopy supports 32-bit ABIs only up to Python 3.11, and mitmproxy 12 needs
+// Python 3.12, so these stay on mitmproxy 11.0.0 and Python 3.10 (as in 1.1).
+// The python code in src/main/python is shared by both.
+def pip64 = {
+    install "../submodules/mitmproxy" // 12.3.1
+    install "beautifulsoup4"
+    options "--find-links", "../submodules/chaquopy-wheels"
+    // pin the versions of the dependencies, see constraints.txt
+    options "-c", "constraints.txt"
+}
+def pip32 = {
+    install "../submodules/mitmproxy-11" // 11.0.0
+    install "beautifulsoup4"
+    options "--find-links", "../submodules/chaquopy-wheels"
+    // pure python wheels of the exact versions mitmproxy 11 requires that are only on
+    // PyPI as sdists, which Chaquopy 17 does not install (see wheels/README.md)
+    options "--find-links", "wheels"
+    options "-c", "constraints-32bit.txt"
+}
+
+chaquopy {
+    defaultConfig {
+        pyc {
+            src = true
+        }
+    }
+    productFlavors {
+        getByName("arm64-v8a") { version = "3.13"; pip pip64 }
+        getByName("x86_64") { version = "3.13"; pip pip64 }
+        getByName("armeabi-v7a") { version = "3.10"; pip pip32 }
+        getByName("x86") { version = "3.10"; pip pip32 }
+    }
 }
 
 dependencies {}

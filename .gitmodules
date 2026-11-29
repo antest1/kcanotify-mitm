@@ -4,3 +4,6 @@
 [submodule "submodules/mitmproxy"]
 	path = submodules/mitmproxy
 	url = https://github.com/mitmproxy/mitmproxy.git
+[submodule "submodules/mitmproxy-11"]
+	path = submodules/mitmproxy-11
+	url = https://github.com/emanuele-f/mitmproxy.git
