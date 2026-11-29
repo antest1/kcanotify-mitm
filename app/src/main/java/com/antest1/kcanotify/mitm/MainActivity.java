@@ -33,6 +33,7 @@ import com.chaquo.python.Python;
 
 public class MainActivity extends Activity {
     private final String GITHUB_URL = "https://github.com/antest1/kcanotify-mitm";
+    private final String NOTICE_URL = GITHUB_URL + "/blob/main/NOTICE.md";
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -70,9 +71,15 @@ public class MainActivity extends Activity {
 
             (Toast.makeText(this, R.string.app_not_found, Toast.LENGTH_SHORT)).show();
         });
-        findViewById(R.id.source_code).setOnClickListener(v -> {
-            Intent browserIntent = new Intent(Intent.ACTION_VIEW, Uri.parse(GITHUB_URL));
-            startActivity(browserIntent);
-        });
+        findViewById(R.id.source_code).setOnClickListener(v -> openUrl(GITHUB_URL));
+        findViewById(R.id.licenses).setOnClickListener(v -> openUrl(NOTICE_URL));
+    }
+
+    private void openUrl(String url) {
+        try {
+            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
+        } catch (ActivityNotFoundException ignored) {
+            (Toast.makeText(this, R.string.app_not_found, Toast.LENGTH_SHORT)).show();
+        }
     }
 }

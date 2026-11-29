@@ -146,4 +146,12 @@
         android:text="@string/source_code"
         android:layout_marginTop="10dp"
         android:layout_gravity="center" />
+
+    <Button
+        android:id="@+id/licenses"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="@string/licenses"
+        android:layout_marginTop="10dp"
+        android:layout_gravity="center" />
 </LinearLayout>
