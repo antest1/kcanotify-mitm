@@ -19,12 +19,17 @@
 #
 
 import socket
+import ipaddress
 import errno
 import time
 import mitmproxy
 import traceback
 from mitmproxy import http, ctx
-from mitmproxy.net.http.http1.assemble import assemble_request, assemble_response
+from mitmproxy.net.http.http1.assemble import (
+    assemble_request_head,
+    assemble_response_head,
+    assemble_body,
+)
 from mitmproxy.proxy import server_hooks
 from mitmproxy.log import LogEntry
 from enum import Enum
@@ -44,6 +49,41 @@ str2lvl = {
 
 SHORT_PAYLOAD_MAX_DIRECTION_SIZE = 512
 
+IPPROTO_TCP = 6
+IPPROTO_UDP = 17
+
+def ip_version(ip: str) -> int:
+    # strip any IPv6 zone id (e.g. fe80::1%eth0) before parsing
+    addr = ipaddress.ip_address(ip.split("%", 1)[0])
+    # IPv4-mapped IPv6 addresses (e.g. ::ffff:1.2.3.4) identify IPv4 connections
+    if isinstance(addr, ipaddress.IPv6Address) and addr.ipv4_mapped:
+        return 4
+    return addr.version
+
+def transport_to_ipproto(transport_protocol: str) -> int:
+    return IPPROTO_UDP if transport_protocol == "udp" else IPPROTO_TCP
+
+def _assemble_message(message, head: bytes) -> bytes:
+    data = message.data
+    if data.trailers and "chunked" not in data.headers.get("transfer-encoding", "").lower():
+        # HTTP/2 and HTTP/3 carry trailers without transfer-encoding: chunked, which
+        # mitmproxy's assemble_body() refuses to serialize. Fold the trailer headers
+        # into the regular header block, producing a valid HTTP/1.1 message
+        head = head[:-2] + bytes(data.trailers) + b"\r\n"
+        return head + data.content
+
+    return head + b"".join(assemble_body(data.headers, [data.content], data.trailers))
+
+def assemble_request(request) -> bytes:
+    if request.data.content is None:
+        raise ValueError("Cannot assemble flow with missing content")
+    return _assemble_message(request, assemble_request_head(request))
+
+def assemble_response(response) -> bytes:
+    if response.data.content is None:
+        raise ValueError("Cannot assemble flow with missing content")
+    return _assemble_message(response, assemble_response_head(response))
+
 class AddonOpts:
     def __init__(self, dump_client, dump_keylog, short_payload):
         self.dump_client = dump_client
@@ -55,7 +95,7 @@ class MsgType(Enum):
     TLS_ERROR = "tls_err"
     HTTP_ERROR = "http_err"
     HTTP_REQUEST = "http_req"
-    HTTP_REPLY = "http_res"
+    HTTP_REPLY = "http_rep"
     TCP_CLIENT_MSG = "tcp_climsg"
     TCP_SERVER_MSG = "tcp_srvmsg"
     TCP_ERROR = "tcp_err"
@@ -97,14 +137,20 @@ class PCAPdroid:
     def send_message(self, tstamp: float, client_conn: mitmproxy.connection.Client,
             server_conn: mitmproxy.connection.Server, payload_type: MsgType, payload: bytes):
         port = 0
+        ipver = 4
+        ipproto = IPPROTO_TCP
         if self.opts.dump_client and client_conn:
             port = client_conn.peername[1]
+            ipver = ip_version(client_conn.peername[0])
+            ipproto = transport_to_ipproto(client_conn.transport_protocol)
         elif not self.opts.dump_client and server_conn:
             port = server_conn.sockname[1]
+            ipver = ip_version(server_conn.sockname[0])
+            ipproto = transport_to_ipproto(server_conn.transport_protocol)
 
         tstamp_millis = int((tstamp or time.time()) * 1000)
 
-        header = "%u:%u:%s:%u\n" % (tstamp_millis, port, payload_type.value, len(payload))
+        header = "%u:%u:%u:%u:%s:%u\n" % (tstamp_millis, ipver, ipproto, port, payload_type.value, len(payload))
 
         try:
             self.sock.sendall(header.encode('ascii'))
@@ -172,13 +218,13 @@ class PCAPdroid:
     # override
     def response(self, flow: http.HTTPFlow) -> None:
         if flow.response:
-            headers = flow.response.headers
-            is_text_body = headers["content-type"] in ("text/plain", "application/json")
-            if is_text_body:
-                data = self.checkPayload(flow, assemble_response(flow.response), req=False)
-                self.send_message(flow.request.timestamp_start, flow.client_conn, flow.server_conn, MsgType.HTTP_REPLY, data)
-            else:
-                self.send_message(flow.request.timestamp_start, flow.client_conn, flow.server_conn, MsgType.HTTP_REPLY, b'')
+            if hasattr(flow, "js_injector_scripts"):
+                self.send_message(flow.response.timestamp_start, flow.client_conn, flow.server_conn,
+                                  MsgType.JS_INJECTED, flow.js_injector_scripts.encode("ascii"))
+
+            data = self.checkPayload(flow, assemble_response(flow.response), req=False)
+            if data:
+                self.send_message(flow.response.timestamp_start, flow.client_conn, flow.server_conn, MsgType.HTTP_REPLY, data)
 
     # override
     def tcp_message(self, flow: mitmproxy.tcp.TCPFlow):

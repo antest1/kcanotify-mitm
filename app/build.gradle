@@ -6,13 +6,16 @@ plugins {
 android {
     compileSdk 34
 
+    buildFeatures {
+        buildConfig true
+    }
+
     defaultConfig {
         applicationId 'com.antest1.kcanotify.mitm'
-        minSdk 21
+        minSdk 24
         targetSdk 34
         versionCode 2
         versionName '1.1'
-        setProperty("archivesBaseName", "kcanotify-mitm-$versionName")
 
         // see productFlavors below
         /*ndk {
@@ -20,9 +23,9 @@ android {
         }*/
 
         python {
-            version "3.10"
+            version "3.13"
             pip {
-                install "../submodules/mitmproxy" // 11.0.0
+                install "../submodules/mitmproxy" // 12.3.1
                 install "beautifulsoup4"
                 options "--find-links", "../submodules/chaquopy-wheels"
             }
@@ -35,19 +38,12 @@ android {
     // NOTE: abi splits currently not supported by chaquopy
     // https://github.com/chaquo/chaquopy/issues/449
     // https://chaquo.com/chaquopy/doc/current/faq.html#faq-size
+    // Only 64-bit ABIs: the Python 3.13 wheels are built for arm64-v8a and x86_64
     flavorDimensions "abi"
     productFlavors {
-        "armeabi-v7a" {
-            dimension "abi"
-            ndk { abiFilters "armeabi-v7a" }
-        }
         "arm64-v8a" {
             dimension "abi"
             ndk { abiFilters "arm64-v8a" }
-        }
-        x86 {
-            dimension "abi"
-            ndk { abiFilters "x86" }
         }
         x86_64 {
             dimension "abi"
@@ -62,16 +58,28 @@ android {
         }
     }
 
-    compileOptions {
-        sourceCompatibility JavaVersion.VERSION_1_8
-        targetCompatibility JavaVersion.VERSION_1_8
-    }
-
-    applicationVariants.all { variant ->
-        variant.outputs.each  { output ->
-            output.outputFileName = "kcanotify-mitm_v${versionName}_${variant.flavorName}.apk"
+    // Keep native libraries compressed as before. With minSdk 24 the AGP default
+    // stores them uncompressed, which makes the standalone APKs several MB larger.
+    packaging {
+        jniLibs {
+            useLegacyPackaging true
         }
     }
+
+    // Disable the DEPENDENCY_INFO_BLOCK, which contains an encrypted binary blob
+    // with the app dependencies, embedded by the AGP
+    dependenciesInfo {
+        includeInApk = false
+        includeInBundle = false
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    // Release APKs are renamed by make_dist.py (the old variant API used for
+    // renaming is no longer available in AGP 9)
 
     namespace 'com.antest1.kcanotify.mitm'
 }
