@@ -88,6 +88,12 @@ def assemble_response(response) -> bytes:
 PROTOCOL_V1 = 1 # "tstamp:port:type:len" (Kcanotify 3.2 and older)
 PROTOCOL_V2 = 2 # "tstamp:ipver:ipproto:port:type:len"
 
+TEXT_CONTENT_TYPES = ("text/plain", "application/json")
+
+def is_text_body(response) -> bool:
+    content_type = response.headers.get("content-type", "")
+    return content_type.split(";", 1)[0].strip().lower() in TEXT_CONTENT_TYPES
+
 class AddonOpts:
     def __init__(self, dump_client, dump_keylog, short_payload, protocol=PROTOCOL_V1):
         self.dump_client = dump_client
@@ -222,13 +228,7 @@ class PCAPdroid:
     def server_connect_error(self, data: server_hooks.ServerConnectionHookData):
         self.send_message(time.time(), data.client, data.server, MsgType.TCP_ERROR, data.server.error.encode("ascii"))
 
-    # override
-    def request(self, flow: http.HTTPFlow):
-        if flow.request:
-            data = self.checkPayload(flow, assemble_request(flow.request), req=True)
-            if data:
-                self.send_message(flow.request.timestamp_start, flow.client_conn, flow.server_conn, MsgType.HTTP_REQUEST, data)
-
+    # The request is not sent here but right before its reply in response(), see there
     # override
     def response(self, flow: http.HTTPFlow) -> None:
         if flow.response:
@@ -236,9 +236,19 @@ class PCAPdroid:
                 self.send_message(flow.response.timestamp_start, flow.client_conn, flow.server_conn,
                                   MsgType.JS_INJECTED, flow.js_injector_scripts.encode("ascii"))
 
-            data = self.checkPayload(flow, assemble_response(flow.response), req=False)
+            # Kcanotify pairs a request with its reply by the timestamp. Send the request right
+            # before its reply, both with the request timestamp, so that they stay together even
+            # when requests overlap (e.g. on HTTP/2), and requests without a reply are not sent.
+            tstamp = flow.request.timestamp_start
+            data = self.checkPayload(flow, assemble_request(flow.request), req=True)
             if data:
-                self.send_message(flow.response.timestamp_start, flow.client_conn, flow.server_conn, MsgType.HTTP_REPLY, data)
+                self.send_message(tstamp, flow.client_conn, flow.server_conn, MsgType.HTTP_REQUEST, data)
+
+            # Kcanotify only reads the game API replies (text): send an empty reply for the rest
+            data = b''
+            if is_text_body(flow.response):
+                data = self.checkPayload(flow, assemble_response(flow.response), req=False) or b''
+            self.send_message(tstamp, flow.client_conn, flow.server_conn, MsgType.HTTP_REPLY, data)
 
     # override
     def tcp_message(self, flow: mitmproxy.tcp.TCPFlow):
