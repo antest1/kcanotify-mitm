@@ -19,4 +19,4 @@ If you want to build on Linux(Ubuntu), check out the instructions in the [origin
 
 3. Install [Python 3.13](https://www.python.org/downloads/) for the 64-bit builds and [Python 3.10](https://www.python.org/downloads/) for the 32-bit builds (required to correctly build with Chaquopy)
 
-4. Build the signed release APKs of the `armeabi-v7a`, `arm64-v8a`, `x86` and `x86_64` flavors, then run `python make_dist.py` to put them in `dist/` with the names kcanotify downloads
+4. Build the signed release APKs of the `armeabi-v7a`, `arm64-v8a`, `x86` and `x86_64` flavors. They are named `kcanotify-mitm_v<version>_<abi>.apk`, the names kcanotify downloads from the GitHub release
