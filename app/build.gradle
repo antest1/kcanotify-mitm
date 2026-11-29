@@ -28,6 +28,8 @@ android {
                 install "../submodules/mitmproxy" // 12.3.1
                 install "beautifulsoup4"
                 options "--find-links", "../submodules/chaquopy-wheels"
+                // pin the versions of the dependencies, see constraints.txt
+                options "-c", "constraints.txt"
             }
             pyc {
                 src true
